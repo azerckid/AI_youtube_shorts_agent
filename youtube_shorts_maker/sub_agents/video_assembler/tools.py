@@ -167,17 +167,23 @@ async def assemble_video(tool_context: ToolContext) -> str:
         with open(output_path, "rb") as f:
             video_data = f.read()
 
+        # Save locally for easy access
+        local_path = os.path.abspath("final_video.mp4")
+        with open(local_path, "wb") as f:
+            f.write(video_data)
+        print(f"🎥 VIDEO SAVED LOCALLY TO: {local_path}")
+
         # Save video artifact
         final_filename = "final_video.mp4"
         print(f"💾 Saving final artifact: {final_filename}")
         await tool_context.save_artifact(
             filename=final_filename,
-            artifact=types.Artifact(
+            artifact=types.Part(
                 inline_data=types.Blob(mime_type="video/mp4", data=video_data)
             ),
         )
 
-        return f"Successfully assembled video: {final_filename}"
+        return f"Successfully assembled video: {final_filename}. Local copy saved to: {local_path}"
 
     except Exception as e:
         import traceback

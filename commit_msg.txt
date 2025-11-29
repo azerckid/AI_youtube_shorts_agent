@@ -1,5 +1,0 @@
-feat(video_assembler): Implement real FFmpeg video assembly logic
-
-- VideoAssemblerAgent의 시뮬레이션 코드를 실제 FFmpeg 구현체로 대체
-- 이미지 리사이징(9:16), 루핑, 오디오 결합 로직 추가
-- 프롬프트 및 에이전트 설정 업데이트 (gpt-4o 모델 사용)
