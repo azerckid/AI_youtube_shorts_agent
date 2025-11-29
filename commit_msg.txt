@@ -1,0 +1,7 @@
+fix(voice_agent): Fix audio generation and agent integration issues
+
+- Fix state key mismatch in VoiceGenerator and VideoAssembler tools
+- Update AssetGenerator prompt to include required request argument
+- Update VoiceGenerator prompt to ensure text output summary
+- Implement VideoAssemblerAgent structure (simulation mode)
+- Register VideoAssemblerAgent in ShortsProducerAgent

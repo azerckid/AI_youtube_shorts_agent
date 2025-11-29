@@ -1,16 +1,15 @@
 from google.adk.agents import Agent
-from google.adk.models import Gemini
-from .prompt import VOICE_GENERATOR_DESCRIPTION, VOICE_GENERATOR_PROMPT
+from google.adk.models.lite_llm import LiteLlm
+from .prompt import VOICE_GENERATOR_PROMPT, VOICE_GENERATOR_DESCRIPTION
 from .tools import generate_narrations
 
-MODEL = Gemini(model="gemini-2.5-flash")
+MODEL = LiteLlm(model="openai/gpt-4o")
 
 voice_generator_agent = Agent(
     name="VoiceGeneratorAgent",
     description=VOICE_GENERATOR_DESCRIPTION,
     instruction=VOICE_GENERATOR_PROMPT,
     model=MODEL,
-    output_key="voice_generator_output",
     tools=[
         generate_narrations,
     ],
