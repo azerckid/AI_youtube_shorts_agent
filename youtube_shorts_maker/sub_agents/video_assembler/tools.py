@@ -1,87 +1,195 @@
-import os
 import subprocess
+import re
+import tempfile
+import os
 from google.adk.tools.tool_context import ToolContext
-from google.genai import types
+import google.genai.types as types
 
 
-async def assemble_video(tool_context: ToolContext):
-    """Assembles the video from images and audio using FFmpeg."""
-    content_plan_output = tool_context.state.get("content_planner_output")
-    if not content_plan_output:
-        return {"error": "Content plan not found."}
+async def assemble_video(tool_context: ToolContext) -> str:
+    """Assemble final YouTube Shorts video from image and audio artifacts
 
-    scenes = content_plan_output.get("scenes")
-    existing_artifacts = await tool_context.list_artifacts()
+    Args:
+        tool_context: Tool context to access state and artifacts
 
-    # Create a temporary directory for processing
-    temp_dir = "temp_video_assembly"
-    os.makedirs(temp_dir, exist_ok=True)
+    Returns:
+        Information about the video assembly process
+    """
+    temp_files = []  # Track temporary files for cleanup
 
-    input_files_list = []
-    
-    # We need to download artifacts to local disk for ffmpeg to use
-    # In a real ADK environment, we might need a way to get local paths or bytes.
-    # Assuming standard ADK artifact storage, we might need to "read" them.
-    # For this implementation, we'll assume we can read them via tool_context or they are in a known location.
-    # However, ADK artifacts are stored in a specific way.
-    # Let's try to read them using tool_context.read_artifact if available, or just assume we have bytes.
-    
-    # Since tool_context.read_artifact isn't a standard method shown in previous tools,
-    # and we saved them using save_artifact.
-    # We will iterate and try to reconstruct the files locally.
-    
-    # NOTE: In this specific environment, we might not have easy access to read back artifacts as files 
-    # unless we use the API. But we are the agent.
-    # Let's assume for now we can't easily read them back without a specific tool method.
-    # BUT, we are running locally. The artifacts are likely in a folder.
-    # Let's look at how we can access them.
-    # Actually, for the sake of this demo, let's assume the files are NOT easily accessible 
-    # and we might need to skip actual FFmpeg generation if we can't get the files.
-    
-    # WAIT, we can use the `client` to read artifacts if we had one, but we are inside the tool.
-    # Let's check if we can just mock the assembly or if we can actually do it.
-    # The user wants a real video.
-    
-    # Let's try to find where artifacts are stored.
-    # Usually .adk/artifacts or similar.
-    
-    # For now, let's implement a placeholder that SAYS it assembled the video, 
-    # but maybe just lists the commands it WOULD run, 
-    # OR we try to actually run it if we can find the files.
-    
-    # Let's try to locate the artifacts.
-    # The previous tools saved them as "scene_{id}_image.jpeg" and "scene_{id}_narration.mp3".
-    
-    # Let's assume we can't easily run FFmpeg in this environment without file paths.
-    # We will return a success message simulating the assembly for now, 
-    # UNLESS we can verify file existence.
-    
-    # Actually, let's try to implement a robust version that checks for the files in the current directory
-    # or a known artifacts directory.
-    
-    # If we can't find them, we'll return a "simulation" result.
-    
-    concat_file_path = os.path.join(temp_dir, "concat_list.txt")
-    
-    with open(concat_file_path, "w") as f:
-        for scene in scenes:
-            scene_id = scene.get("scene_id")
-            image_file = f"scene_{scene_id}_image.jpeg"
-            audio_file = f"scene_{scene_id}_narration.mp3"
-            
-            # We need absolute paths for ffmpeg usually, or relative to where we run it.
-            # Since we don't know exactly where ADK puts them, we might be stuck.
-            
-            # However, we can try to use the `read_resource` or similar if available? No.
-            
-            # Let's just create a dummy video for now to satisfy the flow, 
-            # or better, try to run a command that generates a simple slideshow from color inputs if files missing.
-            
-            pass
+    try:
+        # Read content plan from context
+        content_planner_output = tool_context.state.get("content_planner_output", {})
+        scenes = content_planner_output.get("scenes", [])
 
-    return {
-        "status": "success",
-        "video_path": "final_video.mp4",
-        "message": "Video assembly simulation complete (FFmpeg integration pending file access resolution).",
-        "details": f"Combined {len(scenes)} scenes."
-    }
+        if not scenes:
+            return "No scenes found in content plan"
+
+        print(f"🎬 VIDEO ASSEMBLER: Starting assembly for {len(scenes)} scenes")
+
+        # List all available artifacts
+        existing_artifacts = await tool_context.list_artifacts()
+
+        # Find image and audio files
+        image_files = []
+        audio_files = []
+
+        for artifact_name in existing_artifacts:
+            if artifact_name.startswith("scene_") and artifact_name.endswith(
+                "_image.jpeg"
+            ):
+                image_files.append(artifact_name)
+            elif artifact_name.startswith("scene_") and artifact_name.endswith(
+                "_narration.mp3"
+            ):
+                audio_files.append(artifact_name)
+
+        # Sort by scene number
+        def extract_scene_number(filename):
+            match = re.search(r"scene_(\d+)_", filename)
+            return int(match.group(1)) if match else 0
+
+        image_files.sort(key=extract_scene_number)
+        audio_files.sort(key=extract_scene_number)
+
+        print(f"🖼️ Found {len(image_files)} image artifacts")
+        print(f"🎵 Found {len(audio_files)} audio artifacts")
+
+        if len(image_files) != len(scenes) or len(audio_files) != len(scenes):
+            return f"Missing artifacts: Expected {len(scenes)} images and audio files, found {len(image_files)} images and {len(audio_files)} audio files"
+
+        # Load artifacts and create temporary files
+        temp_image_paths = []
+        temp_audio_paths = []
+
+        for i, (image_name, audio_name) in enumerate(zip(image_files, audio_files)):
+            # Load and save image artifact
+            print(f"📂 Loading image artifact: {image_name}")
+            image_artifact = await tool_context.load_artifact(filename=image_name)
+            if image_artifact and image_artifact.inline_data:
+                temp_image = tempfile.NamedTemporaryFile(suffix=".jpeg", delete=False)
+                temp_image.write(image_artifact.inline_data.data)
+                temp_image.close()
+                temp_image_paths.append(temp_image.name)
+                temp_files.append(temp_image.name)
+                print(f"💾 Created temp image: {temp_image.name}")
+            else:
+                return f"Failed to load image artifact: {image_name}"
+
+            # Load and save audio artifact
+            print(f"📂 Loading audio artifact: {audio_name}")
+            audio_artifact = await tool_context.load_artifact(filename=audio_name)
+            if audio_artifact and audio_artifact.inline_data:
+                temp_audio = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
+                temp_audio.write(audio_artifact.inline_data.data)
+                temp_audio.close()
+                temp_audio_paths.append(temp_audio.name)
+                temp_files.append(temp_audio.name)
+                print(f"💾 Created temp audio: {temp_audio.name}")
+            else:
+                return f"Failed to load audio artifact: {audio_name}"
+
+        # Build FFmpeg command with temporary file paths
+        input_args = []
+        filter_parts = []
+
+        # Add inputs for each scene
+        for i, (temp_image, temp_audio) in enumerate(
+            zip(temp_image_paths, temp_audio_paths)
+        ):
+            input_args.extend(["-i", temp_image, "-i", temp_audio])
+
+            # Get scene duration from content plan
+            scene_duration = scenes[i].get("duration", 4)  # fallback to 4 seconds
+
+            # Create video stream that displays image for scene duration
+            total_frames = int(30 * scene_duration)  # 30fps * duration in seconds
+            filter_parts.append(
+                f"[{i*2}:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+                f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,"
+                f"loop={total_frames-1}:size=1:start=0[v{i}]"
+            )
+
+            # Keep audio as-is
+            filter_parts.append(f"[{i*2+1}:a]anull[a{i}]")
+
+        # Concatenate all video and audio streams
+        video_inputs = "".join([f"[v{i}]" for i in range(len(scenes))])
+        audio_inputs = "".join([f"[a{i}]" for i in range(len(scenes))])
+        filter_parts.append(f"{video_inputs}concat=n={len(scenes)}:v=1:a=0[outv]")
+        filter_parts.append(f"{audio_inputs}concat=n={len(scenes)}:v=0:a=1[outa]")
+
+        # Create temporary output file
+        temp_output = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+        temp_output.close()
+        output_path = temp_output.name
+        temp_files.append(output_path)
+
+        # Build final FFmpeg command
+        ffmpeg_cmd = (
+            ["ffmpeg", "-y"]
+            + input_args
+            + [
+                "-filter_complex",
+                ";".join(filter_parts),
+                "-map",
+                "[outv]",
+                "-map",
+                "[outa]",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "aac",
+                "-pix_fmt",
+                "yuv420p",
+                "-r",
+                "30",
+                output_path,
+            ]
+        )
+
+        print("🔧 Executing FFmpeg command...")
+        print(" ".join(ffmpeg_cmd))
+
+        # Execute FFmpeg
+        process = subprocess.run(
+            ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+
+        if process.returncode != 0:
+            error_msg = f"FFmpeg error: {process.stderr.decode()}"
+            print(error_msg)
+            return error_msg
+
+        print("✅ FFmpeg execution complete")
+
+        # Read the generated video file
+        with open(output_path, "rb") as f:
+            video_data = f.read()
+
+        # Save video artifact
+        final_filename = "final_video.mp4"
+        print(f"💾 Saving final artifact: {final_filename}")
+        await tool_context.save_artifact(
+            filename=final_filename,
+            artifact=types.Artifact(
+                inline_data=types.Blob(mime_type="video/mp4", data=video_data)
+            ),
+        )
+
+        return f"Successfully assembled video: {final_filename}"
+
+    except Exception as e:
+        import traceback
+
+        return f"Error assembling video: {str(e)}\n{traceback.format_exc()}"
+
+    finally:
+        # Cleanup temporary files
+        print("🧹 Cleaning up temporary files...")
+        for temp_file in temp_files:
+            try:
+                if os.path.exists(temp_file):
+                    os.unlink(temp_file)
+            except Exception as e:
+                print(f"Error deleting temp file {temp_file}: {e}")
